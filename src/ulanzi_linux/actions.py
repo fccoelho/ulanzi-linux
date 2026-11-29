@@ -315,10 +315,25 @@ def _delay(ctx, s, st):
 def _obs(ctx):
     try:
         import obsws_python as obs
+        from obsws_python.error import OBSSDKError
+        from websocket import WebSocketTimeoutException
     except ImportError as ex:
         raise RuntimeError("Install the OBS extra: uv sync --extra obs") from ex
     o = ctx.store.settings.obs
-    return obs.ReqClient(host=o.host, port=o.port, password=o.password or None, timeout=3)
+    try:
+        return obs.ReqClient(host=o.host, port=o.port, password=o.password or None, timeout=3)
+    except ConnectionRefusedError as ex:
+        raise RuntimeError(
+            f"OBS is not reachable at {o.host}:{o.port}. Is OBS running with its "
+            "WebSocket server enabled (Tools > WebSocket Server Settings)?"
+        ) from ex
+    except (TimeoutError, WebSocketTimeoutException) as ex:
+        raise RuntimeError(f"Timed out connecting to OBS at {o.host}:{o.port}.") from ex
+    except OBSSDKError as ex:
+        raise RuntimeError(
+            f"OBS rejected the connection at {o.host}:{o.port}: {ex}. "
+            "Check the OBS WebSocket password in Settings."
+        ) from ex
 
 
 @action(type="obs_scene", name="Scene", category="OBS Studio", icon="clapperboard", color="#212529",
