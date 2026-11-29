@@ -13,6 +13,7 @@ header. hidapi needs an extra leading report-ID byte (0x00) on writes.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -134,10 +135,18 @@ def build_zip(
     """Build the layout ZIP (manifest.json + Images/*.png) the firmware expects.
 
     ``info_mode`` None means "partial update without touching the info window".
+
+    Image names are content-hashed: the firmware caches extracted files by
+    name and skips re-sending one under a path it already has, so an edited
+    icon must land under a new name (Ulanzi Studio itself sends fresh UUID
+    names on every upload).
     """
     manifest: dict[str, dict] = {}
     images: dict[str, bytes] = {}
     default_font = Font()
+
+    def image_name(png: bytes) -> str:
+        return f"Images/{hashlib.sha256(png).hexdigest()[:20]}.png"
 
     for key in keys:
         params = []
@@ -146,7 +155,7 @@ def build_zip(
             if view.text:
                 p["Text"] = view.text
             if view.icon_png:
-                name = f"Images/k{key.index}_s{s}.png"
+                name = image_name(view.icon_png)
                 images[name] = view.icon_png
                 p["Icon"] = name
             params.append(p)
@@ -159,8 +168,9 @@ def build_zip(
             "ViewParam": [{"Font": default_font.to_wire(), "Text": ""}],
         }
         if int(info_mode) == InfoMode.BACKGROUND and info_background_png:
-            images["Images/info_bg.png"] = info_background_png
-            entry["ViewParam"][0]["Icon"] = "Images/info_bg.png"
+            name = image_name(info_background_png)
+            images[name] = info_background_png
+            entry["ViewParam"][0]["Icon"] = name
         manifest[index_to_key(INFO_WINDOW_INDEX)] = entry
 
     manifest_bytes = json.dumps(manifest, separators=(",", ":"), sort_keys=True).encode()
